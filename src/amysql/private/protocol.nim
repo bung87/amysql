@@ -537,7 +537,7 @@ proc sendEmptyPacket*(conn: Connection): Future[void] {.tags:[WriteIOEffect,Root
 ## MySQL packet packers/unpackers
 
 proc processHeader(c: Connection): nat24 =
-  result = c.getPayloadLen
+  result = getInt32(c.buf, c.bufPos).int
   const errMsg = "Bad packet id (got sequence id $1, expected $2)"
   const errMsg2 = "Bad packet id (got compressed sequence id $1, expected $2)"
   let id = uint8(c.buf[3])
@@ -611,7 +611,7 @@ proc receivePacket*(conn:Connection) {.async, tags:[ReadIOEffect,RootEffect].} =
         raise newException(TimeoutError, TimeoutErrorMsg)
       
 
-      uncompressedLen = int32( uint32(conn.buf[conn.bufPos + 4]) or (uint32(conn.buf[conn.bufPos+5]) shl 8) or (uint32(conn.buf[conn.bufPos+6]) shl 16) )
+      uncompressedLen = getInt32(conn.buf, conn.bufPos + 4)
     else:
       offset = NormalLen
       var success = true
