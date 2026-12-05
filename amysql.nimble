@@ -5,11 +5,11 @@ author        = "bung87"
 description   = "Async MySQL Connector write in pure Nim."
 license       = "MIT"
 srcDir        = """src"""
-skipFiles     = @["index.nim"]
 skipDirs      = @["tests"]
 
 task docs,"a":
-  exec "nim doc --project src/index.nim"
+  exec "nim doc --project src/amysql.nim"
+  exec "cp src/htmldocs/amysql.html src/htmldocs/index.html"
 
 task ghpage,"gh page":
   cd "src/htmldocs" 
