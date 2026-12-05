@@ -29,6 +29,7 @@ requires "regex >= 0.20.2" # effectsOf compatibility with Nim 2.2
 requires "zstd"
 requires "urlly"
 requires "chronos"
+requires "unittest2"
 when (NimMajor, NimMinor) >= (2, 0):
   requires "db_connector"
 

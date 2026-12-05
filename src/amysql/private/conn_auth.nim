@@ -9,7 +9,7 @@ when defined(ChronosAsync):
 else:
   import asyncdispatch,times
 import strutils
-import logging
+import ./logger
 
 when defined(release):  setLogFilter(lvlInfo)
 
@@ -44,7 +44,7 @@ proc caching_sha2_password_auth*(conn:Connection,scrambleBuff, password: string)
   if n != 4:
     raise newException(ProtocolError,"caching sha2: Unknown packet for fast auth:" & $n)
 
-  debug "full path magic number:" & $n
+  debugNoRaise "full path magic number:" & $n
   if conn.secure:
     # TLS and Unix sockets protect the NUL-terminated clear-text password.
     await conn.roundtrip(password & char(0))

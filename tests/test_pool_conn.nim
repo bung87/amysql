@@ -3,7 +3,7 @@ when defined(ChronosAsync):
   import chronos
 else:
   import asyncdispatch
-import unittest
+import unittest2
 import net
 import strformat
 import amysql/db_pool
@@ -17,7 +17,7 @@ const pass_word = "12345678"
 
 
 proc mainTest(){.async.} = 
-  let pool = waitFor newDBPool(fmt"mysql://{user_name}:{pass_word}@{host_name}/{database_name}?minPoolSize=2&maxPoolSize=4")
+  let pool = await newDBPool(fmt"mysql://{user_name}:{pass_word}@{host_name}/{database_name}?minPoolSize=2&maxPoolSize=4")
 
   discard await pool.rawQuery("drop table if exists test_dt")
   discard await pool.rawQuery("CREATE TABLE test_dt(col DATE NOT NULL)")

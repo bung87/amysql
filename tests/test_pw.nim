@@ -1,4 +1,4 @@
-import unittest
+import unittest2
 import std/openssl
 import amysql/private/auth
 include ./utils

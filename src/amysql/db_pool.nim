@@ -26,7 +26,7 @@ when (NimMajor, NimMinor) >= (2, 0):
 else:
   import db_common
 import ./private/format
-import logging
+import ./private/logger
 
 const ResetConnection {.booldefine.} = true
 
@@ -42,7 +42,7 @@ type
     maxLifetime: Duration # maximum amount of time a connection may be reused
     maxIdleTime: Duration # maximum amount of time a connection may be idle before being closed
     openUri: urlly.Url
-    reader:ptr Channel[DBResult]
+    reader:ptr Channel[DBResultRef]
    
   DBConn* = ref DBConnObj
   DBSqlPrepared* = object
@@ -74,6 +74,7 @@ type
       q:string
     of InterfaceKind.finalize,InterfaceKind.reset:
       pstmt:SqlPrepared
+  DBStmtRef = ref DBStmt
   DBResultKind = enum
     resultsetText,resultsetBinary,pstmt,none,ok
   DBResult {.pure.} = object
@@ -88,6 +89,7 @@ type
       ok:ResponseOK
     of none:
       discard
+  DBResultRef = ref DBResult
     
   DBConnObj = object
     pool: DBPoolRef
@@ -104,10 +106,10 @@ type
     # guarded by db.mu
     inUse: bool
    
-    reader: ptr Channel[DBStmt]
-    writer: ptr Channel[DBResult] # same as pool's reader
+    reader: ptr Channel[DBStmtRef]
+    writer: ptr Channel[DBResultRef] # same as pool's reader
 
-proc newDBConn*(writer:ptr Channel[DBResult]): DBConn =
+proc newDBConn*(writer:ptr Channel[DBResultRef]): DBConn =
   new result
   when not defined(ChronosAsync):
     result.createdAt = now()
@@ -115,11 +117,30 @@ proc newDBConn*(writer:ptr Channel[DBResult]): DBConn =
   else:
     result.createdAt = Moment.now()
     result.returnedAt = Moment.now()
-  result.reader = cast[ptr Channel[DBStmt]](
-    allocShared0(sizeof(Channel[DBStmt]))
+  result.reader = cast[ptr Channel[DBStmtRef]](
+    allocShared0(sizeof(Channel[DBStmtRef]))
   )
   result.writer = writer
   result.reader[].open()
+
+proc trySendStatement(channel: ptr Channel[DBStmtRef], msg: DBStmtRef): bool =
+  channel[].trySend(msg)
+
+proc tryRecvStatement(channel: ptr Channel[DBStmtRef]): tuple[dataAvailable: bool, msg: DBStmtRef] =
+  channel[].tryRecv()
+
+proc trySendResult(channel: ptr Channel[DBResultRef], msg: DBResultRef): bool =
+  channel[].trySend(msg)
+
+proc recvResult(channel: ptr Channel[DBResultRef]): DBResultRef =
+  channel[].recv()
+
+proc waitForResult(reader: ptr Channel[DBResultRef]): Future[DBResultRef] {.async.} =
+  result = recvResult(reader)
+
+proc request(conn: DBConn, stmt: DBStmtRef): Future[DBResultRef] {.async.} =
+  discard trySendStatement(conn.reader, stmt)
+  result = recvResult(conn.writer)
 
 proc close*(self: DBConn) {.async.} =
   self.reader[].close
@@ -145,10 +166,10 @@ type
 proc workerProcess(ctx: sink Context): Future[void] {.async.} = 
   var conn = await open(ctx.openUri)
   ctx.dbConn.conn = conn.addr
-  let p = DBResult(kind:DBResultKind.none)
-  ctx.dbConn.writer[].send(p)
+  let p = DBResultRef(kind:DBResultKind.none)
+  discard trySendResult(ctx.dbConn.writer, p)
   while true:
-    let tried = ctx.dbConn.reader[].tryRecv()
+    let tried = tryRecvStatement(ctx.dbConn.reader)
     if tried.dataAvailable:
       let st = tried.msg
       case st.kind
@@ -156,12 +177,12 @@ proc workerProcess(ctx: sink Context): Future[void] {.async.} =
         case st.met:
         of InterfaceKind.rawQuery:
           let r = await ctx.dbConn.conn[].rawQuery(st.textVal,onlyFirst = st.onlyFirst )
-          let p = DBResult(kind:DBResultKind.resultsetText,textVal:r)
-          discard ctx.dbConn.writer[].trySend(p)
+          let p = DBResultRef(kind:DBResultKind.resultsetText,textVal:r)
+          discard trySendResult(ctx.dbConn.writer, p)
         of InterfaceKind.exec:
           let r = await ctx.dbConn.conn[].rawExec(st.q)
-          let p = DBResult(kind:DBResultKind.resultsetText,textVal:r)
-          discard ctx.dbConn.writer[].trySend(p)
+          let p = DBResultRef(kind:DBResultKind.resultsetText,textVal:r)
+          discard trySendResult(ctx.dbConn.writer, p)
         else:
           discard
       of StmtKind.binary: 
@@ -170,37 +191,37 @@ proc workerProcess(ctx: sink Context): Future[void] {.async.} =
           discard
         of InterfaceKind.query:
           let r = await ctx.dbConn.conn[].query(st.binVal,st.params)
-          let p = DBResult(kind:DBResultKind.resultsetBinary,binVal:r)
-          discard ctx.dbConn.writer[].trySend(p)
+          let p = DBResultRef(kind:DBResultKind.resultsetBinary,binVal:r)
+          discard trySendResult(ctx.dbConn.writer, p)
         of InterfaceKind.prepare:
           let r = await ctx.dbConn.conn[].prepare(st.q)
-          let p = DBResult(kind:DBResultKind.pstmt,pstmt:r)
-          discard ctx.dbConn.writer[].trySend(p)
+          let p = DBResultRef(kind:DBResultKind.pstmt,pstmt:r)
+          discard trySendResult(ctx.dbConn.writer, p)
         of InterfaceKind.finalize:
           await ctx.dbConn.conn[].finalize(st.pstmt)
-          let p = DBResult(kind:DBResultKind.none)
-          discard ctx.dbConn.writer[].trySend(p)
+          let p = DBResultRef(kind:DBResultKind.none)
+          discard trySendResult(ctx.dbConn.writer, p)
         of InterfaceKind.reset:
           await ctx.dbConn.conn[].reset(st.pstmt)
-          let p = DBResult(kind:DBResultKind.none)
-          discard ctx.dbConn.writer[].trySend(p)
+          let p = DBResultRef(kind:DBResultKind.none)
+          discard trySendResult(ctx.dbConn.writer, p)
         else:
           discard
       of StmtKind.command:
         case st.met:
         of InterfaceKind.close:
           await ctx.dbConn.conn[].close()
-          let p = DBResult(kind:DBResultKind.none)
-          discard ctx.dbConn.writer[].trySend(p)
+          let p = DBResultRef(kind:DBResultKind.none)
+          discard trySendResult(ctx.dbConn.writer, p)
           break
         of InterfaceKind.resetConnection:
           discard await ctx.dbConn.conn[].reset()
-          let p = DBResult(kind:DBResultKind.none)
-          discard ctx.dbConn.writer[].trySend(p)
+          let p = DBResultRef(kind:DBResultKind.none)
+          discard trySendResult(ctx.dbConn.writer, p)
         of InterfaceKind.ping:
           let ok = await ctx.dbConn.conn[].ping()
-          let p = DBResult(kind:DBResultKind.ok,ok:ok)
-          discard ctx.dbConn.writer[].trySend(p)
+          let p = DBResultRef(kind:DBResultKind.ok,ok:ok)
+          discard trySendResult(ctx.dbConn.writer, p)
         else:
           discard
 
@@ -236,13 +257,13 @@ proc newDBPool*(uriStr: string | Url): Future[DBPoolRef] {.async.} =
   var uri:Url = when uriStr is string: parseUrl(uriStr) else: uriStr
   var minPoolSize = countProcessors() * 2 + 1
   var maxPoolSize:int
-  uri.query = handleParams(uri.query,minPoolSize,maxPoolSize)
-  debug fmt"minPoolSize:{$minPoolSize},maxPoolSize:{$maxPoolSize}"
+  uri.query = QueryParams(handleParams(uri.query,minPoolSize,maxPoolSize))
+  debugNoRaise fmt"minPoolSize:{$minPoolSize},maxPoolSize:{$maxPoolSize}"
   result.freeConn.init(minPoolSize)
   result.maxPoolSize = maxPoolSize
   result.openUri = uri
-  result.reader = cast[ptr Channel[DBResult]](
-    allocShared0(sizeof(Channel[DBResult]))
+  result.reader = cast[ptr Channel[DBResultRef]](
+    allocShared0(sizeof(Channel[DBResultRef]))
   )
   result.reader[].open()
   for i in 0 ..< minPoolSize:
@@ -254,12 +275,11 @@ proc newDBPool*(uriStr: string | Url): Future[DBPoolRef] {.async.} =
     createThread(thread, worker, ctx)
     inc result.numOpen
     # wait for established
-    discard result.reader[].recv()
+    discard await waitForResult(result.reader)
 
 proc close*(self:DBPoolRef): Future[void] {.async.}=
   for dbConn in  self.freeConn:
-    discard dbConn.reader[].trySend(DBStmt(met:InterfaceKind.close,kind:StmtKind.command))
-    discard dbConn.writer[].tryRecv()
+    discard await request(dbConn, DBStmtRef(met:InterfaceKind.close,kind:StmtKind.command))
     if dbConn.reader[].peek() != -1:
       dbConn.reader[].close()
   if self.reader[].peek() != -1:
@@ -285,18 +305,17 @@ proc fetchConn*(self: DBPoolRef): Future[DBConn] {.async.} =
     result = self.freeConn.pop
     result.inUse = true
     if result.expired(lifetime):
-      debug fmt"expired: {$lifetime}"
+      debugNoRaise fmt"expired: {$lifetime}"
       await result.close
       # return nil, driver.ErrBadConn
 
     ## Reset the session if required.
     when ResetConnection:
-      result.reader[].send(DBStmt(met:InterfaceKind.resetConnection,kind:StmtKind.command))
-      discard result.writer[].recv()
+      discard await request(result, DBStmtRef(met:InterfaceKind.resetConnection,kind:StmtKind.command))
     return result
 
   # no free conn, open new
-  debug "no free conn, open new"
+  debugNoRaise "no free conn, open new"
   result = newDBConn(self.reader)
   result.pool = self
   
@@ -306,27 +325,24 @@ proc fetchConn*(self: DBPoolRef): Future[DBConn] {.async.} =
   createThread(thread, worker, ctx)
   inc self.numOpen
   # wait for established
-  discard self.reader[].recv()
+  discard await waitForResult(self.reader)
 
 proc rawQuery*(self: DBPoolRef, query: string, onlyFirst:static[bool] = false): Future[ResultSet[string]] {.
                async.} =
   let conn = await self.fetchConn()
-  conn.reader[].send(DBStmt(met:InterfaceKind.rawQuery,kind:StmtKind.text,textVal:query,onlyFirst:onlyFirst))
-  let msg = conn.writer[].recv()
+  let msg = await request(conn, DBStmtRef(met:InterfaceKind.rawQuery,kind:StmtKind.text,textVal:query,onlyFirst:onlyFirst))
   self.freeConn.incl conn
   return msg.textVal
 
 proc query(self: DBPoolRef, pstmt: DBSqlPrepared, params: seq[SqlParam]): Future[ResultSet[ResultValue]] {.async.} =
   let conn = pstmt.dbConn
-  conn.reader[].send(DBStmt(met:InterfaceKind.query,kind:StmtKind.binary,binVal:pstmt.pstmt,params:params))
-  let msg = conn.writer[].recv()
+  let msg = await request(conn, DBStmtRef(met:InterfaceKind.query,kind:StmtKind.binary,binVal:pstmt.pstmt,params:params))
   self.freeConn.incl conn
   return msg.binVal
 
 proc ping*(self: DBPoolRef ): Future[ResponseOK] {.async.} =
   let conn = await self.fetchConn()
-  conn.reader[].send(DBStmt(met:InterfaceKind.ping,kind:StmtKind.command))
-  let msg = conn.writer[].recv()
+  let msg = await request(conn, DBStmtRef(met:InterfaceKind.ping,kind:StmtKind.command))
   self.freeConn.incl conn
   return msg.ok
 
@@ -336,25 +352,21 @@ proc query*(self: DBPoolRef, pstmt: DBSqlPrepared, params: varargs[SqlParam, asP
 proc rawExec*(self: DBPoolRef, query: string): Future[ResultSet[string]] {.
                async.} =
   let conn = await self.fetchConn()
-  conn.reader[].send(DBStmt(met:InterfaceKind.exec,kind:StmtKind.text,textVal:query))
-  let msg = conn.writer[].recv()
+  let msg = await request(conn, DBStmtRef(met:InterfaceKind.exec,kind:StmtKind.text,textVal:query))
   self.freeConn.incl conn
   return msg.textVal
 
 proc prepare*(self: DBPoolRef, query: string): Future[DBSqlPrepared] {.async.} =
   let conn = await self.fetchConn()
-  conn.reader[].send(DBStmt(met:InterfaceKind.prepare,kind:StmtKind.binary,q:query))
-  let msg = conn.writer[].recv()
+  let msg = await request(conn, DBStmtRef(met:InterfaceKind.prepare,kind:StmtKind.binary,q:query))
   return DBSqlPrepared(pstmt:msg.pstmt,dbConn:conn)
 
 proc finalize*(self: DBPoolRef, pstmt: DBSqlPrepared): Future[void] {.async.} =
-  pstmt.dbConn.reader[].send(DBStmt(met:InterfaceKind.finalize,kind:StmtKind.binary,pstmt:pstmt.pstmt))
-  discard pstmt.dbConn.writer[].recv()
+  discard await request(pstmt.dbConn, DBStmtRef(met:InterfaceKind.finalize,kind:StmtKind.binary,pstmt:pstmt.pstmt))
   self.freeConn.incl pstmt.dbConn
 
 proc reset*(self: DBPoolRef, pstmt: DBSqlPrepared): Future[void] {.async.} =
-  pstmt.dbConn.reader[].send(DBStmt(met:InterfaceKind.reset,kind:StmtKind.binary,pstmt:pstmt.pstmt))
-  discard pstmt.dbConn.writer[].recv()
+  discard await request(pstmt.dbConn, DBStmtRef(met:InterfaceKind.reset,kind:StmtKind.binary,pstmt:pstmt.pstmt))
 
 proc exec(conn: DBPoolRef, query: SqlQuery, args: seq[string]): Future[ResultSet[string]] {.
             async, #[tags: [ReadDbEffect]]#.} =

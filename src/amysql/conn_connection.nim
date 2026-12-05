@@ -14,7 +14,7 @@ import net  # needed for the SslContext type
 import strutils
 import asyncnet
 
-import logging
+import ./private/logger
 import tables
 import urlly
 
@@ -112,11 +112,11 @@ proc finishEstablishingConnection(conn: Connection,
   elif isERRPacket(conn):
     raise parseErrorPacket(conn)
   elif isAuthSwitchRequestPacket(conn):
-    debug "isAuthSwitchRequestPacket"
+    debugNoRaise "isAuthSwitchRequestPacket"
     let responseAuthSwitch = conn.parseAuthSwitchPacket()
     if Cap.pluginAuth in conn.serverCaps  and responseAuthSwitch.pluginName.len > 0:
-      debug "plugin auth handshake:" & responseAuthSwitch.pluginName
-      debug "pluginData:" & responseAuthSwitch.pluginData
+      debugNoRaise "plugin auth handshake:" & responseAuthSwitch.pluginName
+      debugNoRaise "pluginData:" & responseAuthSwitch.pluginData
       let authData = plugin_auth(responseAuthSwitch.pluginName,responseAuthSwitch.pluginData, password)
       var buf: string = newStringOfCap(32)
       buf.setLen(4)
@@ -142,7 +142,7 @@ proc finishEstablishingConnection(conn: Connection,
       else:
         raise newException(ProtocolError, "Unexpected packet received after auth switch")
     else:
-      debug "legacy handshake"
+      debugNoRaise "legacy handshake"
       var buf: string = newStringOfCap(32)
       buf.setLen(4)
       var data = scramble323(responseAuthSwitch.pluginData, password) # need to be zero terminated before send
@@ -157,7 +157,7 @@ proc finishEstablishingConnection(conn: Connection,
       elif isERRPacket(conn):
         raise parseErrorPacket(conn)
   elif isExtraAuthDataPacket(conn):
-    debug "isExtraAuthDataPacket"
+    debugNoRaise "isExtraAuthDataPacket"
     # https://dev.mysql.com/doc/internals/en/successful-authentication.html
     if handshakePacket.plugin == "caching_sha2_password":
         await caching_sha2_password_auth(conn, handshakePacket.scrambleBuff, password)
@@ -330,7 +330,6 @@ proc close*(conn: Connection): Future[void] {.async, #[tags: [DbEffect]]#.} =
   buf.setLen(4)
   buf.add( char(Command.quit) )
   await conn.sendPacket(buf, resetSeqId=true)
-  await conn.receivePacket(drop_ok=true)
   when defined(ChronosAsync):
     await conn.transp.closeWait()
   else:

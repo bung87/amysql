@@ -3,7 +3,7 @@ when defined(ChronosAsync):
   import chronos
 else:
   import asyncdispatch, times
-import unittest
+import unittest2
 import net
 
 const database_name = "test"

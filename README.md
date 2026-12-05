@@ -292,11 +292,41 @@ let r = await conn.rawQuery(fmt"LOAD DATA LOCAL INFILE '{filename}' INTO TABLE p
 
 ## Testing  
 
-platform: Linux and OSX  
+The test suite supports Linux and macOS with MySQL 5.7/8.0 and MariaDB 10/11. Use a disposable server: tests create and drop tables in the `test` database.
 
-mysql: 5.7 8.0  
+Tests connect to `127.0.0.1:3306` as `test_user` with password `12345678`. Create the database and both host variants of the user:
 
-mariadb: 10  
+```sql
+CREATE DATABASE IF NOT EXISTS test;
+CREATE USER 'test_user'@'localhost' IDENTIFIED BY '12345678';
+CREATE USER 'test_user'@'127.0.0.1' IDENTIFIED BY '12345678';
+GRANT ALL PRIVILEGES ON *.* TO 'test_user'@'localhost';
+GRANT ALL PRIVILEGES ON *.* TO 'test_user'@'127.0.0.1';
+```
+
+Enable `local_infile` and Performance Schema. MariaDB may need to be started with `--performance-schema=ON`; without it, the connection-attributes test returns no rows. The Unix socket test uses `/var/lib/mysql/mysql.sock`, `/var/run/mysqld/mysql.sock`, or `/tmp/mysql.sock` when available.
+
+Install dependencies and run both async backends:
+
+```sh
+nimble install -d -y
+nimble test -y
+nimble test -y -d:ChronosAsync
+```
+
+The compression tests are enabled by their `.nim.cfg` files. Actual Zstandard compression requires a server that advertises Zstandard support; other servers exercise the uncompressed fallback.
+
+For the optional MySQL `caching_sha2_password` connection test, create this user and set `USE_SHA2=true` when running the suite:
+
+```sql
+CREATE USER 'sha2user'@'127.0.0.1' IDENTIFIED WITH caching_sha2_password BY '123456';
+GRANT ALL PRIVILEGES ON *.* TO 'sha2user'@'127.0.0.1';
+```
+
+```sh
+USE_SHA2=true nimble test -y
+USE_SHA2=true nimble test -y -d:ChronosAsync
+```
 
 ## TODO  
 

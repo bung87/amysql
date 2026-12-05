@@ -1,4 +1,4 @@
-import unittest
+import unittest2
 include amysql
 import strformat
 const database_name = "test"

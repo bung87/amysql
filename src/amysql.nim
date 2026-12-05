@@ -108,7 +108,7 @@ type
     rvtBlob,
     rvtJson,
     rvtGeometry
-  Date* = object of DateTime
+  Date* = distinct DateTime
   ResultValue* = object
     case typ: ResultValueType
       of rvtInteger:
@@ -251,7 +251,7 @@ proc asParam*(f: float32): SqlParam = SqlParam(typ: paramFloat, floatVal: f)
 proc asParam*(f: float64): SqlParam = SqlParam(typ: paramDouble, doubleVal: f)
 
 proc asParam*(d: DateTime): SqlParam = SqlParam(typ: paramDateTime, datetimeVal: d)
-proc asParam*(d: Date): SqlParam = SqlParam(typ: paramDate, datetimeVal: d)
+proc asParam*(d: Date): SqlParam = SqlParam(typ: paramDate, datetimeVal: DateTime(d))
 proc asParam*(d: Time): SqlParam = SqlParam(typ: paramTimestamp, datetimeVal: d.utc)
 proc asParam*(d: Duration): SqlParam = SqlParam(typ: paramTime, durVal: d)
 
@@ -354,8 +354,11 @@ converter asDateTime*(v: ResultValue): DateTime =
   else:
     raise newException(ValueError, "Can't convert " & $(v.typ) & " to DateTime")
 
+converter toDateTime*(d: Date): DateTime =
+  DateTime(d)
+
 converter asDate*(v: ResultValue): Date =
-  cast[Date](v.datetimeVal)
+  Date(v.datetimeVal)
 
 converter asTime*(v: ResultValue): Time =
   case v.typ
@@ -401,10 +404,9 @@ converter asJson*(v: ResultValue): JsonNode =
 
 proc initDate*(monthday: MonthdayRange, month: Month, year: int, zone: Timezone = local()): Date =
   when (NimMajor, NimMinor) >= (2, 0):
-    var dt = dateTime(year.int, month.Month, monthday, 0, 0, 0, 0, zone)
+    result = Date(dateTime(year.int, month.Month, monthday, 0, 0, 0, 0, zone))
   else:
-    var dt = initDateTime(monthday,month,year,0,0,0,zone)
-  copyMem(result.addr,dt.addr,sizeof(Date))
+    result = Date(initDateTime(monthday,month,year,0,0,0,zone))
 
 proc parseTextRow(conn: Connection, resultset: var ResultSet[string]) =
   if conn.isEOFPacketFollowed:
@@ -702,7 +704,7 @@ proc rawExec*(conn: Connection, qs: string): Future[ResultSet[string]] {.
     # Success, but no rows returned.
     result.status = parseOKPacket(conn)
     if not conn.hasMoreResults:
-      break
+      return
   elif isERRPacket(conn):
     raise parseErrorPacket(conn)
   elif isEOFPacket(conn):

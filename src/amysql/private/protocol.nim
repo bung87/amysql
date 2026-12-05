@@ -44,7 +44,7 @@ when defined(mysql_compression_mode):
   # he default compression levels are initially set to 3 for zstd, 2 for LZ4, and 3 for Deflate. 
   const MinCompressLength {.intdefine.} = 50
   const ZstdCompressionLevel {.intdefine.} = 3
-  import zstd
+  import zstd/compress, zstd/decompress
 
 # EOF is signaled by a packet that starts with 0xFE, which is
 # also a valid length-encoded-integer. In order to distinguish
@@ -260,10 +260,10 @@ proc sendPacket*(conn: Connection, buf: sink string, resetSeqId = false): Future
         packet.setLen(7)
         setInt32(packet,0,compressedLen)
         setInt32(packet,4,bufLen)
-        debug "bodyLen >= MinCompressLength"
+        debugNoRaise "bodyLen >= MinCompressLength"
       else:
         # https://dev.mysql.com/doc/internals/en/uncompressed-payload.html
-        debug "bodyLen < MinCompressLength"
+        debugNoRaise "bodyLen < MinCompressLength"
         let bufLen = bodyLen + 4
         packetLen = 7 + bufLen
         packet = newSeqOfCap[char](packetLen)
@@ -555,8 +555,7 @@ proc processHeader(c: Connection): nat24 =
     #   raise newException(ProtocolError, errMsg.format(id,c.sequenceId) )
     c.sequenceId += 1
 
-proc receivePacket*(conn:Connection, drop_ok: bool = false) {.async, tags:[ReadIOEffect,RootEffect].} =
-  # drop_ok used when close
+proc receivePacket*(conn:Connection) {.async, tags:[ReadIOEffect,RootEffect].} =
   # https://dev.mysql.com/doc/internals/en/uncompressed-payload.html
   conn.zeroPos()
   if conn.buf.len > MysqlBufSize:
@@ -629,10 +628,7 @@ proc receivePacket*(conn:Connection, drop_ok: bool = false) {.async, tags:[ReadI
       if not success:
         raise newException(TimeoutError, TimeoutErrorMsg)
   if headerLen == 0:
-    if drop_ok:
-      return 
-    else:
-      raise newException(ProtocolError, "Connection closed")
+    raise newException(ProtocolError, "Connection closed")
   if headerLen != 4 and headerLen != 7:
     raise newException(ProtocolError, "Connection closed unexpectedly")
   conn.payloadLen = conn.processHeader()
@@ -668,14 +664,14 @@ proc receivePacket*(conn:Connection, drop_ok: bool = false) {.async, tags:[ReadI
       if isUncompressed:
         # 07 00 00 02  00                      00                          00                02   00            00 00
         # header(4)    affected rows(lenenc)   lastInsertId(lenenc)     AUTOCOMMIT enabled statusFlags(2)    warnning(2)
-        debug "result is uncompressed" 
+        debugNoRaise "result is uncompressed"
       else:
         if offset + uncompressedLen  > MysqlBufSize:
           conn.buf.setLen(offset + uncompressedLen)
         for i,c in decompress(cast[ptr UnCheckedArray[byte]](conn.buf[offset].addr).toOpenArray(0,conn.payloadLen - 1)):
           conn.buf[offset + i] = char(c)
         conn.payloadLen = uncompressedLen - 4
-        debug "result is compressed" 
+        debugNoRaise "result is compressed"
       # conn.resetPacketLen
 
 proc roundtrip*(conn:Connection, data:sink string):Future[void] {.async, tags:[IOEffect,RootEffect].} =

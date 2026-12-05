@@ -26,10 +26,7 @@ proc newAsyncPool*(
   result =  new AsyncPoolRef
   var connIns:Connection
   for i in 0 ..< num:
-    try:
-      connIns = await amysql.open(host, user, password, database)
-    except Exception as e:
-      raise e
+    connIns = await amysql.open(host, user, password, database)
     result.conns.add connIns
     result.busy.add false
 

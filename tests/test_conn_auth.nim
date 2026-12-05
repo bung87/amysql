@@ -1,11 +1,11 @@
-import unittest
+import unittest2
 import os
 import amysql
 when defined(ChronosAsync):
   import chronos
 else:
   import asyncdispatch
-import unittest
+import unittest2
 import net
 
 const database_name = "test"

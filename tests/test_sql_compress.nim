@@ -3,10 +3,10 @@ when defined(ChronosAsync):
   import chronos
 else:
   import asyncdispatch
-import unittest
+import unittest2
 import net
 import strformat
-import logging
+import amysql/private/logger
 
 const database_name = "test"
 const host_name = "127.0.0.1"
@@ -17,8 +17,8 @@ const verbose: bool = false
 
 
 proc numberTests(conn: Connection): Future[void] {.async.} =
-  debug $conn
-  debug fmt"use_zstd:{$conn.use_zstd()}"
+  debugNoRaise $conn
+  debugNoRaise fmt"use_zstd:{$conn.use_zstd()}"
   discard await conn.rawQuery("SELECT 1")
   discard await conn.selectDatabase(database_name)
   discard await conn.rawExec("drop table if exists num_tests")
