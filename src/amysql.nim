@@ -8,6 +8,8 @@
 ## Copyright (c) 2015 William Lewis
 ## Copyright (c) 2020 Bung
 # {.experimental: "views".}
+import amysql/async_backend
+export async_backend
 import amysql/private/protocol
 export protocol
 import amysql/private/format
@@ -27,7 +29,7 @@ export quote
 import amysql/private/errors
 export errors
 
-when defined(ChronosAsync):
+when AsyncBackend == "chronos":
   import times except milliseconds,Duration,toParts,DurationZero,initDuration
   import chronos/[asyncloop, asyncsync, handles, transport, timer]
   const DurationZero = default(Duration)

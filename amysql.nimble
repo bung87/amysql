@@ -1,6 +1,6 @@
 # Package
 
-version       = "0.7.6"
+version       = "0.8.0"
 author        = "bung87"
 description   = "Async MySQL Connector write in pure Nim."
 license       = "MIT"
@@ -26,12 +26,17 @@ task ghpage,"gh page":
 requires "nim >= 1.3.1" # await inside template needs
 requires "nimcrypto"
 requires "regex >= 0.20.2" # effectsOf compatibility with Nim 2.2
-requires "zstd"
 requires "urlly"
-requires "chronos"
-requires "unittest2"
 when (NimMajor, NimMinor) >= (2, 0):
   requires "db_connector"
 
-# Optional dependencies:
-# zstd
+feature "chronos":
+  requires "chronos"
+
+feature "compression":
+  requires "zstd"
+
+feature "dev":
+  requires "unittest2"
+  requires "chronos"
+  requires "zstd"

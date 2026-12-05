@@ -121,11 +121,11 @@ install:
   - echo "export PATH=~/.nimble/bin:$PATH" >> ~/.profile
   - choosenim $CHANNEL
   - nimble install https://github.com/bung87/zstd
-  - nimble install -d -y
+  - nimble --parser:declarative install -d -y
 
 script:
-  - nimble test --silent
-  - nimble test -d:ChronosAsync --silent
+  - nimble --parser:declarative test --silent
+  - nimble --parser:declarative --features:chronos test -d:AsyncBackend=chronos --silent
   # - nimble install scorper
   # - nim c -d:useServer -r experiments/test_concurrent.nim
 

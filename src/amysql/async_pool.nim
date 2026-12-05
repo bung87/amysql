@@ -1,5 +1,7 @@
 
-when defined(ChronosAsync):
+import ./async_backend
+
+when AsyncBackend == "chronos":
   import chronos
 else:
   import asyncdispatch

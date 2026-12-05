@@ -1,7 +1,7 @@
 import unittest2
 import os
 import amysql
-when defined(ChronosAsync):
+when AsyncBackend == "chronos":
   import chronos
 else:
   import asyncdispatch

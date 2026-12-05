@@ -11,10 +11,11 @@
 ### Compile flags  
 
 ```
-async macro:
-ChronosAsync 
+async backend:
+const AsyncBackend* {.strdefine.} = "asyncdispatch"
+# Use -d:AsyncBackend=chronos for Chronos.
 
-chronos use its own async macro will conflicts with std async macro , use this flag if your project use chronos.  
+chronos use its own async macro will conflicts with std async macro , use this flag if your project use chronos. The legacy ChronosAsync define is still accepted.
 
 socket io:
 const ReadTimeOut {.intdefine.} = 30_000
@@ -33,6 +34,18 @@ pool:
 const ResetConnection* {.booldefine.} = true # reset session when reuse 
 
 ```
+
+### Nimble features
+
+Chronos and Zstandard are optional dependencies. Enable the corresponding feature when installing them:
+
+```sh
+nimble --parser:declarative --features:chronos install -d -y
+nimble --parser:declarative --features:compression install -d -y
+```
+
+The `dev` feature installs test and optional development dependencies automatically when working on this package.
+
 ## Goals
 
 The goals of this project are:
@@ -309,9 +322,9 @@ Enable `local_infile` and Performance Schema. MariaDB may need to be started wit
 Install dependencies and run both async backends:
 
 ```sh
-nimble install -d -y
-nimble test -y
-nimble test -y -d:ChronosAsync
+nimble --parser:declarative install -d -y
+nimble --parser:declarative test -y
+nimble --parser:declarative --features:chronos test -y -d:AsyncBackend=chronos
 ```
 
 The compression tests are enabled by their `.nim.cfg` files. Actual Zstandard compression requires a server that advertises Zstandard support; other servers exercise the uncompressed fallback.
@@ -324,8 +337,8 @@ GRANT ALL PRIVILEGES ON *.* TO 'sha2user'@'127.0.0.1';
 ```
 
 ```sh
-USE_SHA2=true nimble test -y
-USE_SHA2=true nimble test -y -d:ChronosAsync
+USE_SHA2=true nimble --parser:declarative test -y
+USE_SHA2=true nimble --parser:declarative --features:chronos test -y -d:AsyncBackend=chronos
 ```
 
 ## TODO  

@@ -1,5 +1,7 @@
 
-when defined(ChronosAsync):
+import ./async_backend
+
+when AsyncBackend == "chronos":
   import chronos
 else:
   import asyncnet,times
@@ -18,7 +20,7 @@ type
   Version* = distinct string
   Connection* = ref ConnectionObj
   ConnectionObj* = object of RootObj
-    when defined(ChronosAsync):
+    when AsyncBackend == "chronos":
       transp*: StreamTransport
     else:
       transp*: AsyncSocket               # Bytestream connection
@@ -38,7 +40,7 @@ type
     authenticated*: bool
     secure*: bool                    # TLS or Unix socket transport
     when TestWhileIdle:
-      when not defined(ChronosAsync):
+      when AsyncBackend != "chronos":
         lastOperationTime*: DateTime
       else:
         lastOperationTime*: Moment

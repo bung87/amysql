@@ -1,4 +1,6 @@
-when defined(ChronosAsync):
+import ./async_backend
+
+when AsyncBackend == "chronos":
   import chronos/[asyncloop, asyncsync, handles, transport, timer]
   import nativesockets
   import chronos / transport
@@ -62,7 +64,7 @@ proc roundtripQuery(conn:Connection, query: string):Future[void] {.async, tags:[
 template addIdleCheck(conn: Connection) =
   const ValidationQuery = "SELECT 1"
   when TestWhileIdle:
-    when not defined(ChronosAsync):
+    when AsyncBackend != "chronos":
       let idleCheck = proc (fd:AsyncFD): bool  {.closure, gcsafe.} =
         if now() - conn.lastOperationTime >= initDuration(milliseconds=MinEvictableIdleTime):
           asyncCheck conn.roundtripQuery( ValidationQuery)
@@ -282,7 +284,7 @@ proc open*(uriStr: string | urlly.Url): Future[Connection] {.async.} =
   ## https://dev.mysql.com/doc/refman/8.0/en/connecting-using-uri-or-key-value-pairs.html
   let uri:urlly.Url = when uriStr is string: urlly.parseUrl(uriStr) else: uriStr
   let port = if uri.port.len > 0: parseInt(uri.port).int32 else: 3306'i32
-  when not defined(ChronosAsync):
+  when AsyncBackend != "chronos":
     let transp = newAsyncSocket(AF_INET, SOCK_STREAM, buffered = true)
     await connect(transp, uri.hostname, Port(port))
   else:
@@ -296,7 +298,7 @@ proc open*(uriStr: string | urlly.Url): Future[Connection] {.async.} =
 
 proc open*(connection, user, password:string; database = ""; connectAttrs:Table[string,string] = default(Table[string, string])): Future[Connection] {.async, #[tags: [DbEffect]]#.} =
   var isPath = false
-  when not defined(ChronosAsync):
+  when AsyncBackend != "chronos":
     var sock:AsyncSocket
   else:
     var sock:StreamTransport
@@ -304,7 +306,7 @@ proc open*(connection, user, password:string; database = ""; connectAttrs:Table[
     isPath = connection[0] == '/'
   if isPath:
     when defined(posix):
-      when not defined(ChronosAsync):
+      when AsyncBackend != "chronos":
         sock = newAsyncSocket(AF_UNIX, SOCK_STREAM, buffered = true)
         await connectUnix(sock,connection)
       else:
@@ -316,7 +318,7 @@ proc open*(connection, user, password:string; database = ""; connectAttrs:Table[
             else: substr(connection, 0, colonPos-1)
       port: int32 = if colonPos < 0: 3306'i32
                     else: substr(connection, colonPos+1).parseInt.int32
-    when not defined(ChronosAsync):
+    when AsyncBackend != "chronos":
       sock = newAsyncSocket(AF_INET, SOCK_STREAM, buffered = true)
       await connect(sock, host, Port(port))
     else:
@@ -330,7 +332,7 @@ proc close*(conn: Connection): Future[void] {.async, #[tags: [DbEffect]]#.} =
   buf.setLen(4)
   buf.add( char(Command.quit) )
   await conn.sendPacket(buf, resetSeqId=true)
-  when defined(ChronosAsync):
+  when AsyncBackend == "chronos":
     await conn.transp.closeWait()
   else:
     conn.transp.close()

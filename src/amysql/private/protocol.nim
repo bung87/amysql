@@ -1,7 +1,9 @@
 
+import ../async_backend
+
 include ./protocol_basic
 import ./cap
-when defined(ChronosAsync):
+when AsyncBackend == "chronos":
   import chronos/[asyncloop, asyncsync, handles, transport, timer]
   import times except milliseconds,Duration,toParts,DurationZero,initDuration
   const DurationZero* = default(Duration)
@@ -216,7 +218,7 @@ proc sendPacket*(conn: Connection, buf: sink string, resetSeqId = false): Future
   # us to write the packet header.
   # https://dev.mysql.com/doc/internals/en/compressed-packet-header.html
   when TestWhileIdle:
-    when not defined(ChronosAsync):
+    when AsyncBackend != "chronos":
       conn.lastOperationTime = now()
     else:
       conn.lastOperationTime = Moment.now()
@@ -231,7 +233,7 @@ proc sendPacket*(conn: Connection, buf: sink string, resetSeqId = false): Future
     buf[3] = char( conn.sequenceId )
     inc(conn.sequenceId)
     var success = true
-    when defined(ChronosAsync):
+    when AsyncBackend == "chronos":
       let send = conn.transp.write(buf)
       try:
         discard await wait(send, WriteTimeOut)
@@ -277,7 +279,7 @@ proc sendPacket*(conn: Connection, buf: sink string, resetSeqId = false): Future
       else:
         packet.add buf
       var success = true
-      when not defined(ChronosAsync):
+      when AsyncBackend != "chronos":
         let send = conn.transp.send(packet[0].addr,packetLen)
         success = await withTimeout(send, WriteTimeOut)
       else:
@@ -292,7 +294,7 @@ proc sendPacket*(conn: Connection, buf: sink string, resetSeqId = false): Future
       buf[3] = char( conn.sequenceId )
       inc(conn.sequenceId)
       var success = true
-      when not defined(ChronosAsync):
+      when AsyncBackend != "chronos":
         let send = conn.transp.send(buf)
         success = await withTimeout(send, WriteTimeOut)
       else:
@@ -562,7 +564,7 @@ proc receivePacket*(conn:Connection) {.async, tags:[ReadIOEffect,RootEffect].} =
     conn.buf.setLen(MysqlBufSize)
   zeroMem conn.buf[0].addr,MysqlBufSize
   when TestWhileIdle:
-    when not defined(ChronosAsync):
+    when AsyncBackend != "chronos":
       conn.lastOperationTime = now()
     else:
       conn.lastOperationTime = Moment.now()
@@ -575,7 +577,7 @@ proc receivePacket*(conn:Connection) {.async, tags:[ReadIOEffect,RootEffect].} =
   when not defined(mysql_compression_mode):
     offset = NormalLen
     var success = true
-    when not defined(ChronosAsync):
+    when AsyncBackend != "chronos":
       let rec = conn.transp.recvInto(conn.buf[0].addr, NormalLen,flags = {})
       success = await withTimeout(rec, ReadTimeOut)
       headerLen = rec.read
@@ -597,7 +599,7 @@ proc receivePacket*(conn:Connection) {.async, tags:[ReadIOEffect,RootEffect].} =
       # (3)uncompressed payload length = 32 00 00 -> 50
       offset = CompressedLen
       var success = true
-      when not defined(ChronosAsync):
+      when AsyncBackend != "chronos":
         let rec = conn.transp.recvInto(conn.buf[0].addr,CompressedLen)
         success = await withTimeout(rec, ReadTimeOut)
         headerLen = rec.read
@@ -615,7 +617,7 @@ proc receivePacket*(conn:Connection) {.async, tags:[ReadIOEffect,RootEffect].} =
     else:
       offset = NormalLen
       var success = true
-      when not defined(ChronosAsync):
+      when AsyncBackend != "chronos":
         let rec = conn.transp.recvInto(conn.buf[0].addr,NormalLen)
         success = await withTimeout(rec, ReadTimeOut)
         headerLen = rec.read
@@ -641,7 +643,7 @@ proc receivePacket*(conn:Connection) {.async, tags:[ReadIOEffect,RootEffect].} =
   if conn.fullPacketLen > MysqlBufSize:
     conn.buf.setLen(offset + conn.payloadLen)
   var payloadRecvSuccess = true
-  when not defined(ChronosAsync):
+  when AsyncBackend != "chronos":
     let payload = conn.transp.recvInto(conn.buf[offset].addr,conn.payloadLen)
     payloadRecvSuccess = await withTimeout(payload, ReadTimeOut)
     conn.bufLen = payload.read

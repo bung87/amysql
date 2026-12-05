@@ -1,4 +1,5 @@
-when defined(ChronosAsync):
+import amysql/async_backend
+when AsyncBackend == "chronos":
   import chronos
 else:
   discard

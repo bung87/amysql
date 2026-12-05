@@ -8,7 +8,9 @@
 
 import ./conn
 import locks
-when defined(ChronosAsync):
+import ./async_backend
+
+when AsyncBackend == "chronos":
   import chronos/[asyncloop, asyncsync, handles, transport, timer]
   import times except milliseconds,Duration,toParts,DurationZero,initDuration
   const DurationZero = default(Duration)
@@ -93,7 +95,7 @@ type
     
   DBConnObj = object
     pool: DBPoolRef
-    when not defined(ChronosAsync):
+    when AsyncBackend != "chronos":
       createdAt: DateTime #time.Time
       returnedAt: DateTime # Time the connection was created or returned.
     else:
@@ -111,7 +113,7 @@ type
 
 proc newDBConn*(writer:ptr Channel[DBResultRef]): DBConn =
   new result
-  when not defined(ChronosAsync):
+  when AsyncBackend != "chronos":
     result.createdAt = now()
     result.returnedAt = now()
   else:
@@ -150,7 +152,7 @@ proc close*(self: DBConn) {.async.} =
 proc expired*(self: DBConn, timeout:Duration): bool = 
   if timeout <= DurationZero:
     return false
-  when not defined(ChronosAsync):
+  when AsyncBackend != "chronos":
     let n = now()
   else:
     let n = Moment.now()

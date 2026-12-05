@@ -1,5 +1,5 @@
 import amysql, os
-when defined(ChronosAsync):
+when AsyncBackend == "chronos":
   import chronos
 else:
   import asyncdispatch

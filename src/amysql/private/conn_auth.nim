@@ -1,8 +1,9 @@
+import ../async_backend
 import ../conn
 import ./errors
 import ./auth
 import ./protocol
-when defined(ChronosAsync):
+when AsyncBackend == "chronos":
   import chronos/[asyncloop, asyncsync, handles, transport, timer]
   import times except milliseconds,Duration,toParts,DurationZero,initDuration
   const DurationZero = default(Duration)
